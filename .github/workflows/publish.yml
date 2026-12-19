@@ -1,0 +1,71 @@
+name: Publish to PyPI
+# Every push to main runs the tests and publishes to PyPI. If the version in pyproject.toml is already on
+# PyPI, the patch version is bumped automatically (pyproject.toml + __version__) and pushed back first,
+# so a forgotten bump costs nothing. Uses PyPI "trusted publishing": no token stored.
+# Keep this file name and the `pypi` environment: the PyPI pending/trusted publisher is bound to both.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the auto-bump commit is pushed back to main
+  id-token: write   # PyPI trusted publishing (OIDC)
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: PYTHONPATH=src python -m unittest discover -s tests
+
+      - name: Auto-bump patch version if this one is already on PyPI
+        run: |
+          python - <<'EOF'
+          import json, re, urllib.request, urllib.error
+
+          NAME = "carissa-io-analytics"
+          text = open("pyproject.toml").read()
+          current = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1)
+
+          try:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{NAME}/json", timeout=20) as r:
+                  published = set(json.load(r)["releases"])
+          except urllib.error.HTTPError as e:
+              if e.code != 404:   # 404 = never published yet
+                  raise
+              published = set()
+
+          new = current
+          while new in published:
+              major, minor, patch = new.split(".")
+              new = f"{major}.{minor}.{int(patch) + 1}"
+
+          if new == current:
+              print(f"{NAME} {current} is not on PyPI yet: publishing as is.")
+          else:
+              print(f"{NAME} {current} is already published: auto-bumped to {new}.")
+              open("pyproject.toml", "w").write(re.sub(r'^(version\s*=\s*)"[^"]+"', rf'\1"{new}"', text, count=1, flags=re.M))
+              init = "src/carissa_analytics/__init__.py"
+              s = open(init).read()
+              open(init, "w").write(re.sub(r'__version__\s*=\s*"[^"]+"', f'__version__ = "{new}"', s, count=1))
+              open("/tmp/bumped", "w").write(new)
+          EOF
+          if [ -f /tmp/bumped ]; then
+            NEW=$(cat /tmp/bumped)
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -am "auto-bump version to ${NEW} [skip ci]"
+            git push
+          fi
+
+      - run: pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1

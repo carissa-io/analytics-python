@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "carissa-io-analytics"
+version = "0.1.0"
+description = "Cookie-less analytics for Carissa from your Python server: send events with your analytics credentials. No dependencies."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Carissa", email = "hello@carissa.io" }]
+keywords = ["analytics", "cookieless", "privacy", "carissa", "events"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://carissa.io"
+Source = "https://github.com/carissa-io/analytics-python"
+Issues = "https://github.com/carissa-io/analytics-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/carissa_analytics"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]
