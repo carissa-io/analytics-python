@@ -1,7 +1,9 @@
 name: Publish to PyPI
 # Every push to main runs the tests and publishes to PyPI. If the version in pyproject.toml is already on
 # PyPI, the patch version is bumped automatically (pyproject.toml + __version__) and pushed back first,
-# so a forgotten bump costs nothing. Uses PyPI "trusted publishing": no token stored.
+# so a forgotten bump costs nothing.
+# The org ruleset only lets changes reach main through a pull request, so the bump is opened and squash-merged as a PR
+# with SYNC_PAT (org secret; GITHUB_TOKEN cannot do it). Its subject carries [skip ci] so the merge does not run this again. Uses PyPI "trusted publishing": no token stored.
 # Keep this file name and the `pypi` environment: the PyPI pending/trusted publisher is bound to both.
 on:
   push:
@@ -9,7 +11,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # the auto-bump commit is pushed back to main
+  contents: write   # the auto-bump branch
+  pull-requests: write
   id-token: write   # PyPI trusted publishing (OIDC)
 
 concurrency:
@@ -29,6 +32,8 @@ jobs:
       - run: PYTHONPATH=src python -m unittest discover -s tests
 
       - name: Auto-bump patch version if this one is already on PyPI
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
         run: |
           python - <<'EOF'
           import json, re, urllib.request, urllib.error
@@ -62,10 +67,23 @@ jobs:
           EOF
           if [ -f /tmp/bumped ]; then
             NEW=$(cat /tmp/bumped)
+            CURRENT=$(git show HEAD:pyproject.toml | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -n1)
+            [ -n "$GH_TOKEN" ] || { echo "::error title=SYNC_PAT missing::Make the org PAT available to this repo as SYNC_PAT."; exit 1; }
+            BRANCH="chore/auto-bump-version-$NEW"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
+            git checkout -B "$BRANCH"
             git commit -am "auto-bump version to ${NEW} [skip ci]"
-            git push
+            git push --force -u origin "$BRANCH"
+            gh pr create --base main --head "$BRANCH" \
+              --title "Auto-bump version to $NEW" \
+              --body "Automated: \`$CURRENT\` was already released, so the publish workflow bumped to \`$NEW\` and released it."
+            merged=""
+            for attempt in $(seq 1 12); do
+              sleep 5
+              if gh pr merge "$BRANCH" --squash --delete-branch --subject "Auto-bump version to $NEW [skip ci]"; then merged=yes; break; fi
+            done
+            [ -n "$merged" ] || echo "::warning title=Version bump not merged::$BRANCH is left open for a human. $NEW is still released."
           fi
 
       - run: pip install build && python -m build
