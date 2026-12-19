@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # Pinned to match ci.yml; move back to ubuntu-latest once the full test matrix runs on 26.04.
+    runs-on: ubuntu-24.04
     environment: pypi
     steps:
       - uses: actions/checkout@v4
